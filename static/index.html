@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>细胞克隆计数 - TnLab</title>
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+    <link rel="stylesheet" href="/static/styles.css?v=14" />
+  </head>
+  <body>
+    <header class="app-header">
+      <a href="https://www.mobilome.cn" target="_blank" rel="noopener" class="header-logo-link">
+        <img src="/static/logo-512x512.png" alt="转座子实验室：" class="header-logo">
+      </a>
+      <div class="header-lab-info">
+        <a href="https://www.mobilome.cn" target="_blank" rel="noopener" class="header-lab-name">转座子实验室</a>
+        <span class="header-lab-sub">Lab of Transposon</span>
+      </div>
+      <h1>🧫 细胞克隆计数</h1>
+      <p class="subtitle">上传扫描图片，自动检测并计数细胞克隆</p>
+    </header>
+
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="upload-box">
+          <div class="upload-area" id="uploadArea">
+            <div class="upload-placeholder" id="uploadPlaceholder">
+              <span class="upload-icon">📷</span>
+              <p id="uploadText">拖拽图片到此处或点击选择</p>
+              <p class="upload-hint">支持 JPG / PNG / BMP / TIFF</p>
+              <p class="upload-hint">可一次选择多张</p>
+            </div>
+            <input id="imageUpload" type="file" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,image/*" multiple hidden>
+          </div>
+          <div class="upload-progress" id="uploadProgress" style="display:none">
+            <div class="progress-bar-wrapper">
+              <div class="progress-bar">
+                <div class="progress-fill" id="uploadProgressFill"></div>
+              </div>
+              <span class="progress-text" id="uploadProgressText">0%</span>
+            </div>
+            <p class="progress-detail" id="uploadProgressDetail"></p>
+          </div>
+        </div>
+        <div class="action-grid" id="actionGrid" style="display:none">
+          <button id="runCurrentBtn">当前计数</button>
+          <button id="runAllBtn">全部计数</button>
+          <button id="clearCurrentBtn">清除当前克隆</button>
+          <button id="clearAllClonesBtn">清除全部克隆</button>
+          <button id="exportBtn" title="导出计数结果 CSV">导出结果</button>
+        </div>
+        <div id="fileToolbar" class="file-toolbar" style="display:none">
+          <span id="imageCount">0 张图像</span>
+          <button id="clearAllBtn" class="btn-text" title="清空全部图片">🗑 清空全部</button>
+        </div>
+        <div id="fileList" class="file-list"></div>
+      </aside>
+
+      <main class="viewer-pane">
+        <div id="canvasWrap" class="canvas-wrap">
+          <canvas id="viewer"></canvas>
+          <div id="noTaskOverlay" class="no-task-overlay">
+            <div class="no-task-card">
+              <h2>🧫 开始计数</h2>
+              <p style="color:var(--text-muted);margin-bottom:16px;">创建新任务或输入已有任务 ID 恢复</p>
+              <button id="noTaskNewBtn" class="primary" style="width:100%;">+ 新建计数</button>
+              <div style="display:flex;gap:8px;margin-top:12px;">
+                <input id="noTaskRestoreInput" type="text" placeholder="输入任务 ID" style="flex:1;height:34px;" />
+                <button id="noTaskRestoreBtn">恢复计数</button>
+              </div>
+            </div>
+          </div>
+          <div id="loading" class="loading hidden">
+            <p id="loadingText">处理中</p>
+            <div class="loading-bar-wrap"><div class="loading-bar-fill" id="loadingBarFill"></div></div>
+          </div>
+        </div>
+        <div class="viewer-status">
+          <span id="editHint">🖱 左键添加 · 右键删除 · 左键拖动平移 · R 切换调整区域 · 空格 隐藏/显示 · Ctrl+Z 撤销</span>
+          <span id="saveStatus"></span>
+          <span id="zoomLabel">100%</span>
+        </div>
+      </main>
+
+      <aside class="params-panel">
+        <section>
+          <h2>🔬 检测参数调节</h2>
+          <div class="preset-row">
+            <button class="preset-button" data-preset="conservative" type="button">保守</button>
+            <button class="preset-button active" data-preset="balanced" type="button">平衡</button>
+            <button class="preset-button" data-preset="sensitive" type="button">敏感</button>
+          </div>
+          <label class="field">
+            <span><span>克隆大小 <button class="help-btn" data-help="diameter" type="button">?</button></span><b id="diameterValue">20 px</b></span>
+            <input id="diameter" type="range" min="6" max="70" value="20" step="1" />
+          </label>
+          <label class="field">
+            <span><span>检测灵敏度 <button class="help-btn" data-help="sensitivity" type="button">?</button></span><b id="sensitivityValue">0.42</b></span>
+            <input id="sensitivity" type="range" min="0.20" max="0.90" value="0.42" step="0.01" />
+          </label>
+          <label class="field">
+            <span><span>粘连分离 <button class="help-btn" data-help="separation" type="button">?</button></span><b id="separationValue">0.35</b></span>
+            <input id="separation" type="range" min="0.05" max="0.95" value="0.35" step="0.01" />
+          </label>
+          <input id="minArea" type="hidden" value="8" />
+          <b id="minAreaValue" class="hidden">8</b>
+        </section>
+
+        <section>
+          <h2>👁️ 克隆显示与过滤</h2>
+          <div class="field">
+            <div class="segmented">
+              <button class="display-mode-button active" data-display-mode="fixed" type="button">圆形</button>
+              <button class="display-mode-button" data-display-mode="outline" type="button">轮廓</button>
+              <button id="toggleDisplayBtn" type="button">隐藏</button>
+            </div>
+          </label>
+          <label class="field">
+            <span><span>圆形大小 <button class="help-btn" data-help="displayRadius" type="button">?</button></span><b id="displayRadiusValue">3 px</b></span>
+            <input id="displayRadius" type="range" min="1" max="20" value="3" step="1" />
+          </label>
+          <label class="field">
+            <span><span>面积过滤 <button class="help-btn" data-help="filter" type="button">?</button></span><b id="filterRangeLabel">0 – 0</b> px²</span>
+            <div class="dual-range-wrap">
+              <div class="dual-range-track">
+                <input id="filterMinRange" type="range" min="0" max="2000" value="0" step="1" />
+                <input id="filterMaxRange" type="range" min="0" max="2000" value="2000" step="1" />
+              </div>
+              <div class="dual-range-inputs">
+                <input id="filterMinInput" type="number" min="0" max="2000" value="0" />
+                <span>–</span>
+                <input id="filterMaxInput" type="number" min="0" max="2000" value="2000" />
+              </div>
+            </div>
+          </label>
+          <div class="field">
+            <span>配色方案</span>
+            <div class="scheme-swatches" id="schemeSwatches"></div>
+          </div>
+          <div class="color-row">
+            <label class="color-field">
+              <span>克隆</span>
+              <input id="cloneColorInput" type="color" value="#64ffff" />
+            </label>
+            <label class="color-field">
+              <span>新增</span>
+              <input id="manualColorInput" type="color" value="#ff0000" />
+            </label>
+          </div>
+          <button id="resetParamsBtn" type="button">↺ 重置参数</button>
+        </section>
+
+        <section>
+          <button id="sidebarNewTaskBtn" class="primary" style="width:100%;margin-bottom:8px;">+ 新建计数</button>
+          <div style="display:flex;gap:8px;">
+            <input id="sidebarRestoreInput" type="text" placeholder="任务 ID" style="flex:1;height:34px;" />
+            <button id="sidebarRestoreBtn">恢复计数</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Export config modal -->
+    <div class="modal-overlay hidden" id="exportModal">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>导出结果</h2>
+          <button class="modal-close" id="modalClose">✕</button>
+        </div>
+        <div class="modal-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <p class="modal-hint" style="margin:0">拖拽调整列顺序</p>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+              <input id="stripSuffixCb" type="checkbox" checked style="width:auto;height:auto;accent-color:var(--primary)" />
+              移除 _U/_D/_L/_R 后缀
+            </label>
+          </div>
+          <div class="group-list" id="groupList"></div>
+          <div style="display:flex;gap:12px;margin-top:10px">
+            <label class="field" style="flex:1;margin-top:0">
+              <span>参照组</span>
+              <select id="refGroupSelect"></select>
+            </label>
+            <label class="field" style="flex:1;margin-top:0">
+              <span>小数位数</span>
+              <input id="exportDecimalsInput" type="number" value="2" min="0" max="6" step="1" style="width:80px" />
+            </label>
+          </div>
+          <label class="field" style="margin-top:8px">
+            <span>文件名</span>
+            <input id="exportFilenameInput" type="text" value="" placeholder="clone_counts_20260929152425" />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="modalCancelBtn">取消</button>
+          <button id="modalExportBtn" class="primary">导出 CSV</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Task created dialog -->
+    <div class="modal-overlay hidden" id="taskCreatedModal">
+      <div class="modal-card" style="max-width:400px;">
+        <div class="modal-header">
+          <h2>计数任务已创建</h2>
+        </div>
+        <div class="modal-body" style="text-align:center;">
+          <p style="color:var(--text-muted);margin-bottom:12px;">请保存以下任务 ID，用于日后恢复数据：</p>
+          <div style="display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:12px;">
+            <code id="taskIdDisplay" style="flex:1;font-size:1rem;font-weight:700;word-break:break-all;text-align:left;"></code>
+            <button id="copyTaskIdBtn" style="flex-shrink:0;">复制</button>
+          </div>
+          <span id="copyFeedback" style="color:var(--success);font-size:0.8rem;display:none;">✓ 已复制</span>
+          <p style="color:var(--text-muted);font-size:0.78rem;margin-top:8px;">在任意浏览器输入此 ID 即可恢复计数结果</p>
+        </div>
+        <div class="modal-footer">
+          <button id="taskCreatedOkBtn" class="primary" style="width:100%;">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="help-tooltip hidden" id="helpTooltip"></div>
+    <script src="/static/app.js?v=14"></script>
+  </body>
+</html>

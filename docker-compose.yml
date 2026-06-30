@@ -1,0 +1,13 @@
+services:
+  clonecounter:
+    image: clonecounter
+    container_name: clonecounter
+    restart: unless-stopped
+    ports:
+      - "57752:5000"
+    environment:
+      - APP=clonecounter
+      - PORT=5000
+    volumes:
+      # 挂载整个项目目录，方便代码修改后即时更新
+      - ./:/app
